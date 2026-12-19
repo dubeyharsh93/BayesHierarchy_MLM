@@ -18,26 +18,26 @@ This directory contains the reproducible Julia implementation of the Bayesian hi
 
 ## Analysis Design
 
-The SAMS analysis evaluates the the benefit of biologically informed partial pooling in metabolite effect estimation across training sizes of `20`, `30`, `40`, `50`, and `60` of the SAMS data. Each training size is evaluated using 100 repeated complementary training/testing splits by default.
+The SAMS analysis evaluates the benefit of biologically informed partial pooling across training sizes of `20`, `25`, `30`, `35`, and `40`. Each of 100 repetitions reserves 50% of subjects as a fixed reference set. One training sample of each size is drawn independently from the remaining subjects, giving 100 repetitions per training size.
 
-For each split, MatrixLM is fitted independently to the training and testing subsets. The Bayesian hierarchical model is applied to the training MatrixLM effect estimates and standard errors. Both training estimators are compared with the MatrixLM effect estimates from the complementary testing subset.
+For each split, limma coefficients and moderated standard errors, and MatrixLM coefficients and shrunk-variance standard errors, are supplied to separate grouped and global Bayesian fits. Each method is evaluated against its corresponding reference coefficients, which remain fixed across training sizes within a repetition.
 
 For each covariate, the Reference MSE Ratio is
 
 ```text
-mean MatrixLM reference MSE / mean Bayesian reference MSE
+mean raw reference MSE / mean Bayesian reference MSE
 ```
 
 where each mean is taken across repeated splits. Values greater than one indicate closer agreement of the Bayesian training estimates with the independent reference estimates. Error Reduction reports the corresponding percentage decrease in mean reference MSE.
 
-The manuscript table reports results for the `Interaction SAMS-Fish Oil` coefficient. The analysis excludes the intercept and uses four triglyceride groups defined from the total number of double bonds.
+The tables report results for the `Interaction SAMS-Fish Oil` coefficient: limma for the manuscript and MatrixLM for the appendix. The analysis excludes the intercept and uses four triglyceride groups defined from the total number of double bonds. The separate global fit assigns all triglycerides to one group.
 
 ## Project Structure
 
 - **BayesHierarchy/**
   - Project.toml : Julia package dependencies.
   - Manifest.toml : Pinned package versions ensuring reproducibility.
-  - run_sams_mse.jl : Runs the repeated-subsampling analysis, writes the Reference MSE tables, and prints the manuscript table.
+  - run_sams_mse.jl : Runs the repeated-subsampling analysis and writes and prints the manuscript and appendix tables.
   - gibbs_src/ : Contains the implementation of the Bayesian hierarchical Gibbs sampler together with supporting utility functions used throughout the analysis.
   - results/ : Stores repetition-level metrics and summary tables.
 
@@ -54,6 +54,7 @@ The manuscript table reports results for the `Interaction SAMS-Fish Oil` coeffic
 ### Prerequisites
 
 - **Julia**: Julia 1.12.3
+- **R**: R 4.5.2 with limma 3.66.0, accessible through RCall.
 
 ### Installation
 
@@ -70,6 +71,13 @@ Instantiate
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
 ```
 
+If limma is not installed, run in R:
+
+```r
+if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+BiocManager::install("limma", version = "3.22")
+```
+
 ## Usage
 
 ### Reproducing numerical results
@@ -78,21 +86,23 @@ julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. run_sams_mse.jl
 ```
 
-The default analysis uses 100 repetitions. For a one-repetition validation run:
+Produces, with the default settings:
+
+```text
+results/tables/sams_fixed_reference_all_reps.csv
+results/tables/sams_fixed_reference_summary.csv
+results/tables/sams_fixed_reference_interaction_fish_oil.csv
+results/tables/sams_rmr_limma_moderated.tex
+results/tables/sams_rmr_matrixlm_shrunk.tex
+```
+
+The default analysis uses 100 repetitions. A positive integer argument changes the repetition count, for example:
 
 ```bash
 julia --project=. run_sams_mse.jl 1
 ```
 
-Produces
-
-```text
-results/tables/sams_rmr_all_reps.csv
-results/tables/sams_rmr_summary.csv
-results/tables/sams_rmr_interaction_fish_oil.csv
-```
-
-The script also prints a booktabs-formatted LaTeX version of the manuscript table directly in the terminal. The full 100-repetition analysis is computationally intensive, so the one-repetition command should be used first to validate data paths, matrix dimensions, covariate names, and output generation.
+The script also prints both booktabs-formatted LaTeX tables in the terminal. Nondefault repetition counts add an `_R<count>` suffix to output filenames.
 
 ## Results
 

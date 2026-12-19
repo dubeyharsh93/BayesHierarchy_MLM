@@ -122,7 +122,7 @@ function construct_sams_matrices(;
     subclass_of_met = Int.(cat_DB_idx)
     H = length(unique(subclass_of_met))
 
-    group_labels = ["DB <3", "3–6", "6–9", "≥9"]
+    group_labels = ["DB <3", "3–5", "6–8", "≥9"]
 
     coef_lookup = Dict{String, Int}()
     for (i, nm) in enumerate(coef_names)
