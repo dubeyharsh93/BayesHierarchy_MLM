@@ -2,7 +2,7 @@
 # run_pans_mse.jl
 #
 # Reproducible repeated-subsampling analysis for the PANSTEATITIS
-# study. Produces the manuscript table for the Weight covariate.
+# study. Produces the manuscript table for the Age covariate.
 #
 # Usage:
 #   julia --project=. run_pans_mse.jl       # R = 100
@@ -18,15 +18,25 @@ using Printf
 
 include(joinpath(@__DIR__, "gibbs_src", "construct_pans_matrices.jl"))
 include(joinpath(@__DIR__, "gibbs_src", "fit_matrixlm.jl"))
+include(joinpath(@__DIR__, "gibbs_src", "fit_limma.jl"))
 include(joinpath(@__DIR__, "gibbs_src", "gibbs_sampler.jl"))
 include(joinpath(@__DIR__, "gibbs_src", "fit_all_covariates.jl"))
 include(joinpath(@__DIR__, "gibbs_src", "subsampling_analysis.jl"))
 
-const TRAIN_SIZES = [10, 15, 20, 25]
-const DEFAULT_REPETITIONS = 100
-const SPLIT_SEED = 2026
+const TRAIN_SIZES = [10, 15, 20]
+const DEFAULT_REPETITIONS = 100  # Number of outer reference splits.
+# One accepted training sample per size in each split gives R repetitions per size.
+const N_TRAIN_REPETITIONS = 1
+const REFERENCE_FRACTION = 0.50
+const OUTER_SEED = 2026
+const TRAINING_SEED = 32026
 const GIBBS_SEED = 1000
-const FOCAL_COVARIATE = "Weight"
+const MATRIXLM_SHRINK_VARIANCE = true
+const FOCAL_COVARIATE = "Age"
+const BAYES_SETTINGS = (
+    mu0 = 0.0, s0 = 1.0, halfcauchy_scale = 1.0,
+    n_iter = 5000, burnin = 1000, thin = 1,
+)
 
 function parse_repetitions(args)
     R = isempty(args) ? DEFAULT_REPETITIONS : parse(Int, first(args))
@@ -34,125 +44,90 @@ function parse_repetitions(args)
     return R
 end
 
-function latex_booktabs_table(df::DataFrame)
+function latex_booktabs_table(df::DataFrame, method::String)
+    @assert method in ("limma_moderated", "matrixlm_shrunk")
+    selected = sort(subset(df, :method => ByRow(==(method))), :n_train)
+    @assert nrow(selected) == length(TRAIN_SIZES)
+    method_name = method == "limma_moderated" ? raw"\limma" : raw"\MatrixLM"
     io = IOBuffer()
-
-    println(io, raw"\begin{tabular}{cccccc}")
+    println(io, raw"\begin{tabular}{rrrrrr}")
     println(io, raw"\toprule")
-    println(
-        io,
-        "Training Size & Reference Size & MatrixLM MSE & " *
-        "Bayesian MSE & Reference MSE Ratio & " *
-        "Error Reduction (\\%) \\\\"
-    )
+    println(io, "Training Size & Reference Size & " *
+                "RMR ($method_name/Bayes) & " *
+                "RMR ($method_name/BayesGlobal) & " *
+                raw"Error Reduction (Bayes, \%) & " *
+                raw"Error Reduction (BayesGlobal, \%) " *
+                repeat(string(Char(92)), 2))
     println(io, raw"\midrule")
-
-    for row in eachrow(df)
-        @printf(
-            io,
-            "%d & %d & %.4f & %.4f & %.4f & %.1f \\\\\n",
-            row.n_train,
-            row.n_test,
-            row.mean_mse_mlm,
-            row.mean_mse_bayes,
-            row.ratio_of_mean_mses,
-            row.percent_reduction_from_mean_mses
-        )
+    for row in eachrow(selected)
+        @printf(io, "%d & %d & %.3f & %.3f & %.1f & %.1f %s\n",
+                row.n_train, row.n_reference, row.ratio_grouped,
+                row.ratio_global, row.error_reduction_grouped,
+                row.error_reduction_global, repeat(string(Char(92)), 2))
     end
-
     println(io, raw"\bottomrule")
     println(io, raw"\end{tabular}")
-
     return String(take!(io))
 end
 
 R = parse_repetitions(ARGS)
-
+suffix = R == DEFAULT_REPETITIONS ? "" : "_R$(R)"
 table_dir = joinpath(@__DIR__, "results", "tables")
 mkpath(table_dir)
 
 println("Constructing PANSTEATITIS matrices...")
 obj = construct_pans_matrices()
 
-println(
-    "Preparing repeated subsamples for $(length(TRAIN_SIZES)) " *
-    "training sizes with R=$R..."
+outer_splits = make_fixed_reference_splits(
+    size(obj.X, 1);
+    reference_fraction = REFERENCE_FRACTION,
+    repetitions = R,
+    seed = OUTER_SEED,
 )
+n_training_pool = length(first(outer_splits).training_pool_idx)
+@assert maximum(TRAIN_SIZES) <= n_training_pool
+@assert minimum(TRAIN_SIZES) > size(obj.X, 2)
+@assert all(isempty(intersect(s.reference_idx, s.training_pool_idx)) for s in outer_splits)
 
-splits = make_subsample_splits(
-    obj.Y,
-    obj.X;
+repetition_metrics = run_fixed_reference_comparison(
+    outer_splits, obj.X, obj.Y, obj.coef_names, obj.subclass_of_met, obj.H;
     train_sizes = TRAIN_SIZES,
-    R = R,
-    seed = SPLIT_SEED
+    n_training_repetitions = N_TRAIN_REPETITIONS,
+    training_seed = TRAINING_SEED,
+    gibbs_seed = GIBBS_SEED,
+    settings = BAYES_SETTINGS,
+    shrink_variance = MATRIXLM_SHRINK_VARIANCE,
 )
 
-fit_results = fit_repeated_subsamples(
-    splits,
-    obj.Y,
-    obj.X,
-    obj.Z,
-    obj.subclass_of_met,
-    obj.H;
-    mu0 = 0.0,
-    s0 = 1.0,
-    halfcauchy_scale = 1.0,
-    n_iter = 5000,
-    burnin = 1000,
-    thin = 1,
-    seed0 = GIBBS_SEED,
-    keep_results = false
-)
-
-repetition_metrics, summary = summarize_reference_agreement(
-    fit_results;
-    covariate_names = String.(obj.coef_names)
-)
-
+summary = summarize_reference_mses(repetition_metrics)
 @assert FOCAL_COVARIATE in summary.covariate "Missing focal covariate: $FOCAL_COVARIATE"
-
-weight_summary = subset(
-    summary,
-    :covariate => ByRow(==(FOCAL_COVARIATE))
+age_summary = subset(
+    summary, :covariate => ByRow(==(FOCAL_COVARIATE))
 )
 
-weight_table = select(
-    weight_summary,
-    :n_train,
-    :n_test,
-    :mean_mse_mlm,
-    :mean_mse_bayes,
-    :ratio_of_mean_mses,
-    :percent_reduction_from_mean_mses
-)
-
-sort!(weight_table, :n_train)
-
-all_reps_path = joinpath(
-    table_dir,
-    "pansteatitis_rmr_all_reps.csv"
-)
-
-summary_path = joinpath(
-    table_dir,
-    "pansteatitis_rmr_summary.csv"
-)
-
-weight_path = joinpath(
-    table_dir,
-    "pansteatitis_rmr_weight.csv"
-)
+all_reps_path = joinpath(table_dir, "pansteatitis_fixed_reference_all_reps$(suffix).csv")
+summary_path = joinpath(table_dir, "pansteatitis_fixed_reference_summary$(suffix).csv")
+age_path = joinpath(table_dir, "pansteatitis_fixed_reference_age$(suffix).csv")
 
 CSV.write(all_reps_path, repetition_metrics)
 CSV.write(summary_path, summary)
-CSV.write(weight_path, weight_table)
+CSV.write(age_path, age_summary)
 
-println()
-println("PANSTEATITIS results: $FOCAL_COVARIATE")
-println(latex_booktabs_table(weight_table))
+limma_latex = latex_booktabs_table(age_summary, "limma_moderated")
+matrixlm_latex = latex_booktabs_table(age_summary, "matrixlm_shrunk")
+
+limma_tex_path = joinpath(table_dir, "pansteatitis_rmr_limma_moderated$(suffix).tex")
+matrixlm_tex_path = joinpath(table_dir, "pansteatitis_rmr_matrixlm_shrunk$(suffix).tex")
+write(limma_tex_path, limma_latex)
+write(matrixlm_tex_path, matrixlm_latex)
+
+println("PANSTEATITIS Age: limma (main manuscript)\n", limma_latex)
+println("PANSTEATITIS Age: MatrixLM (appendix)\n", matrixlm_latex)
 
 println("Saved:")
 println(all_reps_path)
 println(summary_path)
-println(weight_path)
+println(age_path)
+println(limma_tex_path)
+println(matrixlm_tex_path)
 println("Done.")

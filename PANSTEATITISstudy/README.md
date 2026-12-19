@@ -7,7 +7,6 @@ Reproducible Julia implementation of the Bayesian hierarchical model analysis fo
 - [Introduction](#introduction)
 - [Analysis Design](#analysis-design)
 - [Project Structure](#project-structure)
-- [Required Data](#required-data)
 - [Getting Started](#getting-started)
 - [Usage](#usage)
 - [Results](#results)
@@ -15,30 +14,30 @@ Reproducible Julia implementation of the Bayesian hierarchical model analysis fo
 
 ## Introduction
 
-This directory contains the reproducible Julia implementation of the Bayesian hierarchical model analysis for the PANSTEATITIS metabolomics application presented in the accompanying manuscript. The project is distributed as a self-contained Julia environment and reproduces the repeated-subsampling table reported for the Weight covariate.
+This directory contains the reproducible Julia implementation of the Bayesian hierarchical model analysis for the PANSTEATITIS metabolomics application presented in the accompanying manuscript. The project is distributed as a self-contained Julia environment and reproduces the repeated-subsampling table reported for the Age covariate.
 
 ## Analysis Design
 
-The PANSTEATITIS analysis evaluates the benefit of biologically informed partial pooling in metabolite effect estimation across training sizes of `10`, `15`, `20`, and `25` of the PANSTEATITIS data. Each training size is evaluated using 100 repeated complementary training/testing splits by default.
+The PANSTEATITIS analysis evaluates the benefit of biologically informed partial pooling across training sizes of `10`, `15`, and `20`. Each of 100 repetitions reserves 50% of subjects as a fixed reference set. One training sample of each size is drawn independently from the remaining subjects, giving 100 repetitions per training size. Training samples are redrawn from the same pool until their design matrix has full column rank; the reference set remains unchanged.
 
-For each split, MatrixLM is fitted independently to the training and testing subsets. The Bayesian hierarchical model is applied to the training MatrixLM effect estimates and standard errors. Both training estimators are compared with the MatrixLM effect estimates from the complementary reference subset.
+For each split, limma coefficients and moderated standard errors, and MatrixLM coefficients and shrunk-variance standard errors, are supplied to separate grouped and global Bayesian fits. Each method is evaluated against its corresponding reference coefficients, which remain fixed across training sizes within a repetition.
 
 For each covariate, the Reference MSE Ratio is
 
 ```text
-mean MatrixLM reference MSE / mean Bayesian reference MSE
+mean raw reference MSE / mean Bayesian reference MSE
 ```
 
 where each mean is taken across repeated splits. Values greater than one indicate closer agreement of the Bayesian training estimates with the independent reference estimates. Error Reduction reports the corresponding percentage decrease in mean reference MSE.
 
-The manuscript table reports results for the `Weight` coefficient. The analysis excludes the intercept and uses curated biochemical subclass annotations for the metabolite hierarchy.
+The tables report results for the `Age` coefficient: limma for the manuscript and MatrixLM for the appendix. The analysis excludes the intercept and uses curated biochemical subclass annotations for the metabolite hierarchy. The separate global fit assigns all metabolites to one group.
 
 ## Project Structure
 
 - **BayesHierarchy/**
   - Project.toml : Julia package dependencies.
   - Manifest.toml : Pinned package versions ensuring reproducibility.
-  - run_pans_mse.jl : Runs the repeated-subsampling analysis, writes the Reference MSE tables, and prints the manuscript table.
+  - run_pans_mse.jl : Runs the repeated-subsampling analysis and writes and prints the manuscript and appendix tables.
   - gibbs_src/ : Contains the implementation of the Bayesian hierarchical Gibbs sampler together with supporting utility functions used throughout the analysis.
   - results/ : Stores repetition-level metrics and summary tables.
 
@@ -55,6 +54,7 @@ The manuscript table reports results for the `Weight` coefficient. The analysis 
 ### Prerequisites
 
 - **Julia**: Julia 1.12.3
+- **R**: R 4.5.2 with limma 3.66.0, accessible through RCall.
 
 ### Installation
 
@@ -65,37 +65,44 @@ git clone https://github.com/senresearch/BayesHierarchy_MLM.git
 cd BayesHierarchy_MLM/PANSTEATITISstudy/BayesHierarchy
 ```
 
-Instantiate the pinned Julia environment:
+Instantiate
 
 ```bash
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
+```
+
+If limma is not installed, run in R:
+
+```r
+if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+BiocManager::install("limma", version = "3.22")
 ```
 
 ## Usage
 
 ### Reproducing numerical results
 
-Run the complete analysis:
-
 ```bash
 julia --project=. run_pans_mse.jl
 ```
 
-The default analysis uses 100 repetitions. For a one-repetition validation run:
+Produces, with the default settings:
+
+```text
+results/tables/pansteatitis_fixed_reference_all_reps.csv
+results/tables/pansteatitis_fixed_reference_summary.csv
+results/tables/pansteatitis_fixed_reference_age.csv
+results/tables/pansteatitis_rmr_limma_moderated.tex
+results/tables/pansteatitis_rmr_matrixlm_shrunk.tex
+```
+
+The default analysis uses 100 repetitions. A positive integer argument changes the repetition count, for example:
 
 ```bash
 julia --project=. run_pans_mse.jl 1
 ```
 
-The analysis produces:
-
-```text
-results/tables/pansteatitis_rmr_all_reps.csv
-results/tables/pansteatitis_rmr_summary.csv
-results/tables/pansteatitis_rmr_weight.csv
-```
-
-The script also prints a booktabs-formatted LaTeX version of the manuscript table directly in the terminal. The full 100-repetition analysis is computationally intensive, so the one-repetition command should be used first to validate data paths, matrix dimensions, covariate names, and output generation.
+The script also prints both booktabs-formatted LaTeX tables in the terminal. Nondefault repetition counts add an `_R<count>` suffix to output filenames.
 
 ## Results
 
@@ -105,4 +112,4 @@ The split and Gibbs seeds are deterministic. Running the analysis with the pinne
 
 ## Dependencies
 
-This project is distributed as a fully reproducible Julia environment. All required package versions are specified in `Project.toml` and `Manifest.toml`. Running `Pkg.instantiate()` automatically installs the exact package versions used in the manuscript analysis.
+This project is distributed as a fully reproducible Julia environment. All required package versions are specified in Project.toml and Manifest.toml. Running Pkg.instantiate() automatically installs the exact package versions used in the manuscript analyses.
