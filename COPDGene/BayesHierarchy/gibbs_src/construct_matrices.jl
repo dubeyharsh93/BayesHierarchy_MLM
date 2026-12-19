@@ -46,6 +46,16 @@ function fix_covar_name(s::String)
     )
 end
 
+function make_group_design(group_of_met, H)
+    Z_group = zeros(Float64, length(group_of_met), H)
+    for (j, h) in enumerate(group_of_met)
+        Z_group[j, h] = 1.0
+    end
+    @assert all(vec(sum(Z_group; dims = 2)) .== 1.0)
+    @assert all(vec(sum(Z_group; dims = 1)) .> 0)
+    return Z_group
+end
+
 ############################################################
 # Construct matrices for COPDGene analysis
 ############################################################
@@ -140,14 +150,19 @@ function construct_copdgene_matrices(;
     # Metabolite superclass and subclass grouping
     ########################################################
 
-    copd.dfRef.SuperClassID = categorical(copd.dfRef.SuperClassID)
-    copd.dfRef.SubClassID   = categorical(copd.dfRef.SubClassID)
+    @assert !any(ismissing, copd.dfRef.SuperClassID)
+    @assert !any(ismissing, copd.dfRef.SubClassID)
+    copd.dfRef.SuperClassID = categorical(String.(copd.dfRef.SuperClassID))
+    copd.dfRef.SubClassID   = categorical(String.(copd.dfRef.SubClassID))
 
     superclass_of_met = levelcode.(copd.dfRef.SuperClassID)
     subclass_of_met   = levelcode.(copd.dfRef.SubClassID)
 
     G = length(levels(copd.dfRef.SuperClassID))
     H = length(levels(copd.dfRef.SubClassID))
+
+    Z_sub = make_group_design(subclass_of_met, H)
+    Z_super = make_group_design(superclass_of_met, G)
 
     super_of_sub = similar(1:H)
 
@@ -164,6 +179,9 @@ function construct_copdgene_matrices(;
     @assert size(Z, 1) == size(Y, 2) "Z rows must match the number of metabolites"
     @assert length(subclass_of_met) == size(Y, 2) "Subclass annotations must align with Y"
     @assert length(coef_names) == size(X, 2) "Coefficient names must align with X columns"
+    @assert String.(copd.dfInd.SampleID) == String.(copd.dfMet.SampleID) "Subject order differs between X and Y"
+    @assert String.(copd.dfRef.CompID) == names(copd.dfMet)[2:end] "Annotations differ from metabolite order"
+    @assert all(isfinite, X) && all(isfinite, Y)
 
     # Create a lookup dictionary for covariates
     coef_lookup = Dict{String,Int}()
@@ -181,6 +199,8 @@ function construct_copdgene_matrices(;
         X = X,
         Y = Y,
         Z = Z,
+        Z_sub = Z_sub,
+        Z_super = Z_super,
         formulaX = formulaX,
         contrasts = contrasts_copd,
         coef_names = coef_names,

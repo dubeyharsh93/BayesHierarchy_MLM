@@ -1,13 +1,11 @@
-############################################################################
+############################################################
 # run_copd_mse.jl
-#
-# Reproducible repeated-subsampling analysis for the COPDGene
-# application. Produces covariate-specific reference MSE metrics.
-#
-# Usage:
-#   julia --project=. run_copd_mse.jl       # R = 100
-#   julia --project=. run_copd_mse.jl 1     # quick test
-############################################################################
+# Fixed-reference metabolite estimation, R = 100 by default.
+# Usage: julia --project=. run_copd_mse.jl [repetitions]
+############################################################
+
+# Number of outer reference splits; override with the first command-line argument.
+const DEFAULT_REPETITIONS = 100
 
 using Pkg
 Pkg.activate(@__DIR__)
@@ -17,18 +15,25 @@ using DataFrames
 
 include(joinpath(@__DIR__, "gibbs_src", "construct_matrices.jl"))
 include(joinpath(@__DIR__, "gibbs_src", "fit_matrixlm.jl"))
+include(joinpath(@__DIR__, "gibbs_src", "fit_limma.jl"))
 include(joinpath(@__DIR__, "gibbs_src", "gibbs_sampler.jl"))
 include(joinpath(@__DIR__, "gibbs_src", "fit_all_covariates.jl"))
 include(joinpath(@__DIR__, "gibbs_src", "subsampling_analysis.jl"))
 
-const TRAIN_SIZES = [
-    40, 60, 80, 100, 125, 150,
-    200, 250, 300, 400, 500, 600
-]
-
-const DEFAULT_REPETITIONS = 100
-const SPLIT_SEED = 2026
+const GROUPING = :superclass  # Change to :subclass for subclass estimates.
+const TRAIN_SIZES = [40, 60, 80, 100, 125, 150, 200, 250, 300]
+# Training draws per size within each outer split. Total per size = R * 1.
+const N_TRAIN_REPETITIONS = 1
+const REFERENCE_FRACTION = 0.50
+const OUTER_SEED = 2026
+const TRAINING_SEED = 32026
 const GIBBS_SEED = 1000
+const MATRIXLM_SHRINK_VARIANCE = true
+const COVARIATES_OF_INTEREST = ["Age", "BMI", "Sex: Female"]
+const BAYES_SETTINGS = (
+    mu0 = 0.0, s0 = 1.0, halfcauchy_scale = 1.0,
+    n_iter = 5000, burnin = 1000, thin = 1,
+)
 
 function parse_repetitions(args)
     R = isempty(args) ? DEFAULT_REPETITIONS : parse(Int, first(args))
@@ -37,98 +42,54 @@ function parse_repetitions(args)
 end
 
 R = parse_repetitions(ARGS)
-
+@assert GROUPING in (:subclass, :superclass)
+suffix = R == DEFAULT_REPETITIONS ? "" : "_R$(R)"
+group_suffix = String(GROUPING)
 table_dir = joinpath(@__DIR__, "results", "tables")
 mkpath(table_dir)
 
 println("Constructing COPDGene matrices...")
 obj = construct_copdgene_matrices()
+@assert isempty(setdiff(COVARIATES_OF_INTEREST, obj.coef_names))
+active_grouping = GROUPING == :subclass ?
+    (labels = obj.subclass_of_met, H = obj.H) :
+    (labels = obj.superclass_of_met, H = obj.G)
 
-println(
-    "Preparing repeated subsamples for $(length(TRAIN_SIZES)) " *
-    "training sizes with R=$R..."
+outer_splits = make_fixed_reference_splits(
+    size(obj.X, 1);
+    reference_fraction = REFERENCE_FRACTION,
+    repetitions = R,
+    seed = OUTER_SEED,
 )
+n_training_pool = length(first(outer_splits).training_pool_idx)
+@assert maximum(TRAIN_SIZES) <= n_training_pool
+@assert minimum(TRAIN_SIZES) > size(obj.X, 2)
+@assert all(isempty(intersect(s.reference_idx, s.training_pool_idx)) for s in outer_splits)
 
-splits = make_subsample_splits(
-    obj.Y,
-    obj.X;
+repetition_metrics = run_fixed_reference_comparison(
+    outer_splits, obj.X, obj.Y, obj.coef_names,
+    active_grouping.labels, active_grouping.H;
     train_sizes = TRAIN_SIZES,
-    R = R,
-    seed = SPLIT_SEED
+    n_training_repetitions = N_TRAIN_REPETITIONS,
+    training_seed = TRAINING_SEED,
+    gibbs_seed = GIBBS_SEED,
+    settings = BAYES_SETTINGS,
+    shrink_variance = MATRIXLM_SHRINK_VARIANCE,
+    grouping = GROUPING,
 )
-
-fit_results = fit_repeated_subsamples(
-    splits,
-    obj.Y,
-    obj.X,
-    obj.Z,
-    obj.subclass_of_met,
-    obj.H;
-    mu0 = 0.0,
-    s0 = 1.0,
-    halfcauchy_scale = 1.0,
-    n_iter = 5000,
-    burnin = 1000,
-    thin = 1,
-    seed0 = GIBBS_SEED,
-    keep_results = false
-)
-
-repetition_metrics, summary = summarize_reference_agreement(
-    fit_results;
-    covariate_names = String.(obj.coef_names)
-)
-
-covariates_of_interest = ["Age", "BMI", "COPD: 1"]
-
-missing_covariates = setdiff(
-    covariates_of_interest,
-    unique(summary.covariate)
-)
-
-@assert isempty(missing_covariates) "Missing covariates: $missing_covariates"
-
+summary = summarize_reference_mses(repetition_metrics)
 selected_covariates = subset(
-    summary,
-    :covariate => ByRow(x -> x in covariates_of_interest)
+    summary, :covariate => ByRow(in(COVARIATES_OF_INTEREST))
 )
 
-selected_covariates = select(
-    selected_covariates,
-    :covariate,
-    :n_train,
-    :n_test,
-    :mean_mse_mlm,
-    :mean_mse_bayes,
-    :ratio_of_mean_mses,
-    :percent_reduction_from_mean_mses,
-    :R
-)
-
-sort!(selected_covariates, [:covariate, :n_train])
-
-all_reps_path = joinpath(
-    table_dir,
-    "copdgene_rmr_all_reps.csv"
-)
-
-summary_path = joinpath(
-    table_dir,
-    "copdgene_rmr_summary.csv"
-)
-
-selected_path = joinpath(
-    table_dir,
-    "copdgene_rmr_selected_covariates.csv"
-)
+all_reps_path = joinpath(table_dir, "copdgene_fixed_reference_$(group_suffix)_all_reps$(suffix).csv")
+summary_path = joinpath(table_dir, "copdgene_fixed_reference_$(group_suffix)_summary$(suffix).csv")
+selected_path = joinpath(table_dir, "copdgene_fixed_reference_$(group_suffix)_selected$(suffix).csv")
 
 CSV.write(all_reps_path, repetition_metrics)
 CSV.write(summary_path, summary)
 CSV.write(selected_path, selected_covariates)
-
-println()
 println("Saved:")
 println(all_reps_path)
 println(summary_path)
 println(selected_path)
-println("Done.")
