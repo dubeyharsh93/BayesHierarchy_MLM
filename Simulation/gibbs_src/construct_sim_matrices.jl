@@ -13,8 +13,33 @@ using LinearAlgebra
 using Statistics
 using DataFrames
 
+"""
+    Create a lookup dictionary for simulation coefficients.
+
+    This function creates a dictionary that maps coefficient names to their indices.
+"""
 function make_sim_coef_lookup(coef_names::Vector{String})
     return Dict(nm => i for (i, nm) in enumerate(coef_names))
+end
+
+"""
+Construct an m x H one-hot metabolite-subclass design matrix.
+
+Row j contains a one in the column indexed by subclass_of_met[j].
+"""
+function make_subclass_design(
+    subclass_of_met::AbstractVector{<:Integer},
+    H::Int,
+    T::Type{<:AbstractFloat} = Float64
+)
+    Z_sub = zeros(T, length(subclass_of_met), H)
+
+    for (j, h) in pairs(subclass_of_met)
+        @assert 1 <= h <= H
+        Z_sub[j, h] = one(T)
+    end
+
+    return Z_sub
 end
 
 """
@@ -66,6 +91,7 @@ function simulate_bilinear_identity_1level(;
 
     perm = randperm(m)
     subclass_of_met = subclass_of_met[perm]
+    Z_sub = make_subclass_design(subclass_of_met, H, T)
 
     theta0 = rand.(Normal(T(0), theta0_scaleT), p)
 
@@ -95,6 +121,7 @@ function simulate_bilinear_identity_1level(;
         X = Matrix{Float64}(X),
         Y = Matrix{Float64}(Y),
         Z = Z,
+        Z_sub = Matrix{Float64}(Z_sub),
         B_true = Matrix{Float64}(B_true),
         theta0 = theta0,
         beta = beta,
@@ -138,6 +165,7 @@ function simulate_bilinear_identity_1level2(;
     end
 
     subclass_of_met = subclass_of_met[1:m]
+    Z_sub = make_subclass_design(subclass_of_met, H, T)
 
     # Global effect per covariate
     theta0 = randn(rng, T, p) .* T(theta0_scale)
@@ -172,6 +200,7 @@ function simulate_bilinear_identity_1level2(;
         X = Matrix{Float64}(X),
         Y = Matrix{Float64}(Y),
         Z = Matrix{Float64}(Z),
+        Z_sub = Matrix{Float64}(Z_sub),
         B_true = Matrix{Float64}(B_true),
         theta0 = Vector{Float64}(theta0),
         beta = Matrix{Float64}(beta),

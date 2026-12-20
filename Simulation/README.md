@@ -1,6 +1,6 @@
 # Simulation Bayesian Hierarchical Model Study
 
-This directory contains the reproducible Julia implementation of the simulation study presented in the accompanying manuscript, allowing users to reproduce the performance evaluation of the Bayesian hierarchical model under controlled simulation settings.
+Reproducible Julia implementation of the three simulation experiments presented in the accompanying manuscript.
 
 ## Table of Contents
 
@@ -14,90 +14,89 @@ This directory contains the reproducible Julia implementation of the simulation 
 
 ## Introduction
 
-The purpose of this simulation study is to evaluate the estimation and prediction performance of the proposed Bayesian hierarchical model under synthetic data generated from known hierarchical structures. The simulation reproduces the experiments presented in the manuscript and provides a controlled comparison between the proposed Bayesian approach and the corresponding Matrix Linear Model baseline.
+This project reproduces metabolite estimation and prediction, subclass mean estimation, and label corruption experiments using limma moderated and MatrixLM shrunk-variance observation summaries.
 
 ## Simulation Design
 
-The simulation study generates synthetic datasets from a hierarchical Bayesian model with known subclass structure. The number of metabolites is fixed at `m = 300`, while the total sample size varies over `50`, `75`, `100`, `150`, `200`, `300`, `400`, `550`, `700`, `850`, and `1000`. Each simulated dataset is divided into 70% training and 30% testing observations.
+Each dataset contains 300 metabolites, 10 covariates, and four subclasses with proportions `0.55`, `0.25`, `0.15`, and `0.05`. Sample sizes are `50`, `75`, `100`, `150`, `200`, `300`, `400`, `550`, `700`, `850`, and `1000`, with 70% training and 30% testing observations. The low, moderate, and high heterogeneity regimes use `(tau_v, tau_w)` of `(0.06, 0.04)`, `(0.12, 0.08)`, and `(0.24, 0.16)`.
 
-Three hierarchical heterogeneity regimes are examined:
+Metabolite estimation and prediction use 100 repetitions, comparing subclass and global Bayesian fits with the corresponding baseline. Subclass mean estimation uses 1,000 repetitions and evaluates posterior subclass means against the simulated means. Label corruption uses 100 repetitions at sample sizes `50`, `100`, `200`, `400`, `700`, and `1000`; `0%`, `10%`, `25%`, `40%`, `60%`, `80%`, and `100%` of metabolite labels are reassigned to a different subclass.
 
-- low: `tau_v = 0.06` and `tau_w = 0.04`;
-- moderate: `tau_v = 0.12` and `tau_w = 0.08`;
-- high: `tau_v = 0.24` and `tau_w = 0.16`.
-
-The ratio `tau_v / tau_w` is held fixed at 1.5, preserving the relative allocation of between-subclass and within-subclass variability while total hierarchical heterogeneity increases. Each combination of sample size and heterogeneity regime is repeated 100 times.
-
-Coefficient estimation performance is assessed relative to the known coefficient matrix used to generate each dataset. Prediction performance is evaluated on the independent testing observations. Both outcomes are summarized as the ratio of the mean MatrixLM MSE to the mean Bayesian MSE across repetitions, with values greater than one favoring the Bayesian estimator.
+Estimation MSE uses the known simulated parameters; prediction MSE uses held-out observations. Figures show mean baseline MSE divided by mean Bayesian MSE across repetitions. Values above one favor Bayesian estimation. Fits use `mu0 = 0.0`, `s0 = 1.0`, `halfcauchy_scale = 1.0`, 2,000 Gibbs iterations, and 100 burn-in iterations. Simulation, split, corruption, and Gibbs seeds are deterministic.
 
 ## Project Structure
 
-- Project.toml : Julia package dependencies.
-- Manifest.toml : Pinned package versions ensuring reproducibility.
-- run_sim_mse.jl : Runs the complete simulation study, including data generation, Bayesian hierarchical model fitting, MatrixLM comparison, and performance evaluation.
-- run_sim_plots.jl : Generates the manuscript estimation and prediction MSE ratio figures from the saved simulation summary.
-- gibbs_src/ : Contains the implementation of the Bayesian hierarchical Gibbs sampler together with supporting utility functions used throughout the analysis.
-- results/ : Stores all simulation outputs, including numerical summaries and intermediate results.
+- Project.toml : Julia dependencies and exact compatibility versions.
+- Manifest.toml : Resolved Julia environment.
+- run_sim_mse.jl : Metabolite estimation and prediction.
+- run_sim_subclass_mse.jl : Subclass mean estimation.
+- run_sim_label_corruption.jl : Label corruption experiment.
+- run_sim_plots.jl : Generates six figures from saved summaries.
+- gibbs_src/ : Gibbs sampler and supporting functions.
+- results/ : Numerical summaries and figures.
 
 ## Getting Started
 
 ### Prerequisites
 
-- **Julia**: Julia 1.12.3
+- **Julia**: Julia 1.12.3.
+- **R**: R 4.5.2 with limma 3.66.0, accessible through RCall.
 
 ### Installation
-
-Clone the repository:
 
 ```bash
 git clone https://github.com/senresearch/BayesHierarchy_MLM.git
 cd BayesHierarchy_MLM/Simulation
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
 ```
 
-Instantiate
+If limma is not installed, run in R:
 
-```bash
-julia --project=. -e 'using Pkg; Pkg.instantiate()'
+```r
+if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+BiocManager::install("limma", version = "3.22")
 ```
 
 ## Usage
 
-### Running the simulation
+### Reproducing numerical results
 
 ```bash
 julia --project=. run_sim_mse.jl
+julia --project=. run_sim_subclass_mse.jl
+julia --project=. run_sim_label_corruption.jl
 ```
-This script
 
-* generates synthetic datasets,
-* fits both competing models,
-* computes estimation and prediction errors,
-* summarizes the simulation results,
-* writes repetition-level and summary tables to `results/tables/`.
+Defaults are 100, 1,000, and 100 repetitions respectively. Each script accepts a positive integer argument for the number of repetitions, for example `julia --project=. run_sim_mse.jl 1`. Nondefault repetition runs add an `_R<count>` suffix to filenames.
 
-The full 100-repetition simulation is computationally intensive. Once it has completed, we generate the manuscript figures without rerunning the simulation:
+### Reproducing manuscript figures
 
 ```bash
-julia --project=. run_sim_plots.jl
+julia --project=. run_sim_plots.jl metabolite
+julia --project=. run_sim_plots.jl subclass
+julia --project=. run_sim_plots.jl corruption
 ```
 
-This script reads the saved three-regime summary and writes:
-
-```text
-results/figures/sim_est_ratio.pdf
-results/figures/sim_pred_ratio.pdf
-```
+Plotting reads saved summaries without refitting. For a nondefault run, pass its repetition count as the second argument, for example `julia --project=. run_sim_plots.jl metabolite 1`.
 
 ## Results
 
-Running the simulation produces:
+Each experiment writes `_all_reps.csv` and `_summary.csv` files under `results/tables/`, with these prefixes:
+
+- `simulation_primary_methods`
+- `simulation_subclass`
+- `simulation_label_corruption`
+
+The six PDFs under `results/figures/` are:
 
 ```text
-results/tables/simulation_1level_3hetero_all_reps.csv
-results/tables/simulation_1level_3hetero_summary.csv
+sim_est_pred_ratio_limma_moderated.pdf
+sim_est_pred_ratio_matrixlm_shrunk.pdf
+sim_subclass_est_ratio_limma_moderated.pdf
+sim_subclass_est_ratio_matrixlm_shrunk.pdf
+sim_label_corruption_est_ratio_limma_moderated.pdf
+sim_label_corruption_est_ratio_matrixlm_shrunk.pdf
 ```
-
-The repetition-level table contains 3,300 rows corresponding to three heterogeneity regimes, eleven sample sizes, and 100 repetitions. The summary table contains the mean estimation and prediction MSEs for both methods and their corresponding ratios of mean MSEs.
 
 ## Dependencies
 

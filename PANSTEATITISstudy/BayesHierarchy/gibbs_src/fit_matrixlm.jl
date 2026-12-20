@@ -17,9 +17,10 @@ using MatrixLM
 using LinearAlgebra
 using Statistics
 
-function fit_pans_matrixlm(X, Y, Z)
+function fit_pans_matrixlm(X, Y, Z; shrink_variance::Bool = true)
     fit = mlm(
         RawData(Response(Y), Predictors(X, Z)),
+        shrink_variance;
         addXIntercept = false,
         addZIntercept = false
     )
@@ -27,6 +28,9 @@ function fit_pans_matrixlm(X, Y, Z)
     coef = MatrixLM.coef(fit)
     tstat = MatrixLM.t_stat(fit)
     se = abs.(coef ./ tstat)
+    @assert size(coef) == size(se)
+    @assert all(isfinite, coef)
+    @assert all(x -> isfinite(x) && x > 0, se)
 
     return (
         fit = fit,

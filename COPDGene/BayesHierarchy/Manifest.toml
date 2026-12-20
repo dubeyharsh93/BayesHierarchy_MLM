@@ -2,7 +2,7 @@
 
 julia_version = "1.12.3"
 manifest_format = "2.0"
-project_hash = "b448c20810d4c5d0c44c4d99b32bd110a25fc91a"
+project_hash = "2356e524d4ea5086fcd651f7e97f242e66a998d8"
 
 [[deps.AbstractFFTs]]
 deps = ["LinearAlgebra"]
@@ -1294,10 +1294,10 @@ uuid = "d6f4376e-aef5-505a-96c1-9c027394607a"
 version = "1.11.0"
 
 [[deps.MatrixLM]]
-deps = ["DataFrames", "Distributed", "Distributions", "LinearAlgebra", "Random", "SharedArrays", "Statistics", "StatsModels"]
-git-tree-sha1 = "3315c0eb5df73e463435a1ad7545537ee1565f9c"
+deps = ["DataFrames", "Distributed", "Distributions", "LinearAlgebra", "Random", "SharedArrays", "Statistics", "StatsAPI", "StatsModels"]
+git-tree-sha1 = "d5f2f083f2d3d2944ceacc304846a8daebd4b632"
 uuid = "37290134-6146-11e9-0c71-a5c489be1f53"
-version = "0.3.1"
+version = "1.1.1"
 
 [[deps.MbedTLS]]
 deps = ["Dates", "MbedTLS_jll", "MozillaCACerts_jll", "NetworkOptions", "Random", "Sockets"]

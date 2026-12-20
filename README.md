@@ -1,13 +1,15 @@
 # A Bayesian framework using shared features improves metabolite estimation and prediction
 
-Harsh Vardhan Dubey<sup>1</sup>, Gregory Farage<sup>1</sup>, Śaunak Sen<sup>1</sup>
+Harsh Vardhan Dubey<sup>1</sup>, Gregory Farage<sup>1</sup>, Russel P. Bowler<sup>3</sup>, Katerina Kechris<sup>2</sup>, Śaunak Sen<sup>1</sup>
 
-><sup>1</sup>Department of Preventive Medicine, College of Medicine, University of Tennessee Health Science Center, Memphis, TN   
+><sup>1</sup>Department of Preventive Medicine, College of Medicine, University of Tennessee Health Science Center, Memphis, TN, USA<br>
+><sup>2</sup>Department of Biostatistics \& Informatics, Colorado School of Public Health, University of Colorado Anschutz Medical Campus, Aurora, CO, USA<br>
+><sup>3</sup>Genomic Medicine Institute, Cleveland Clinic Main Campus, Cleveland, OH, USA
 
 ### Abstract
 
 External biological knowledge provides valuable information about relationships among metabolites, yet this information is usually not incorporated directly into statistical estimation procedures.
-Most existing approaches estimate metabolite effects independently, ignoring known biochemical structure such as shared subclasses and pathway membership.
+Most existing approaches estimate metabolite effects separately, ignoring known biochemical structure such as shared subclasses and pathway membership.
 We propose a Bayesian hierarchical framework that improves metabolite effect estimates by incorporating external biological information describing relationships among metabolites.
 The proposed method improves metabolite-specific estimates by allowing related metabolites to borrow information from one another while preserving metabolite-level inference.
 We evaluate the methodology using simulation studies across a range of sample sizes and heterogeneity regimes together with three metabolomics applications involving distinct biological annotation structures.
