@@ -1,6 +1,6 @@
 # A Bayesian framework using shared features improves metabolite estimation and prediction
 
-Harsh Vardhan Dubey<sup>1</sup>, Gregory Farage<sup>1</sup>, Russel P. Bowler<sup>3</sup>, Katerina Kechris<sup>2</sup>, Śaunak Sen<sup>1</sup>
+Harsh Vardhan Dubey<sup>1</sup>, Gregory Farage<sup>1</sup>, Russell P. Bowler<sup>3</sup>, Katerina Kechris<sup>2</sup>, Śaunak Sen<sup>1</sup>
 
 ><sup>1</sup>Department of Preventive Medicine, College of Medicine, University of Tennessee Health Science Center, Memphis, TN, USA<br>
 ><sup>2</sup>Department of Biostatistics \& Informatics, Colorado School of Public Health, University of Colorado Anschutz Medical Campus, Aurora, CO, USA<br>
